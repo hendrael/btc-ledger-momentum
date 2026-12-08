@@ -55,7 +55,10 @@ function decide(line: string): object {
   const o = BigInt(open);
   const k = BigInt(close);
 
-  // Trend follow: up candle → buy if not held; down candle → sell if held.
+// Trend follow: up candle → buy if not held; down candle → sell if held.
+// A buy spends floor(E × BUY_PCT / 100) pBTC where E is total holdings;
+// the 0.3% fee is applied at fill by the replay. A sell of 100% closes
+// the whole position (floor(E × 100 / 100) worth, at least the whole position).
   if (k > o && !v.held) {
     v.pending = { side: 'buy', t };
     v.lastClose = k;
