@@ -1,22 +1,22 @@
-// BTC Ledger entry: momentum trader.
+// BTC Ledger entry: dip buyer.
 // Reads 15-minute candles quoted in BTC (one JSON line per candle, ETH/SOL/RAY),
 // answers one decision per line (buy/sell/hold, pct 20-100).
-// Strategy: follow each asset's own trend — buy when its candle closes up and
-// we hold none, sell when its candle closes down and we hold some.
+// Strategy: buy once on the first down candle (close < open) for any asset,
+// using 20% of holdings, then hold to the end. Avoids the whipsaw losses of
+// trend-following momentum in a choppily declining market.
 // Deterministic: no wall clock, no randomness, no network.
 
 const STEP_MS = 15 * 60_000;
-const BUY_PCT = 25;
-const SELL_PCT = 100;
+const BUY_PCT = 20;   // leave room for the 0.3% fill fee
 const HOLD = { action: 'hold' } as const;
 
 interface AssetView {
   held: boolean;
-  pending: { side: 'buy' | 'sell'; t: number } | null;
-  lastClose: bigint | null;
+  pending: { side: 'buy'; t: number } | null;
 }
 
 const views = new Map<string, AssetView>();
+let bought = false;  // only one buy, ever
 
 async function* stdinLines(): AsyncGenerator<string> {
   let rest = Buffer.alloc(0);
@@ -44,7 +44,7 @@ function decide(line: string): object {
       !/^[0-9]{1,20}$/.test(open) || !/^[0-9]{1,20}$/.test(close)) return HOLD;
 
   let v = views.get(asset);
-  if (v === undefined) views.set(asset, (v = { held: false, pending: null, lastClose: null }));
+  if (v === undefined) views.set(asset, (v = { held: false, pending: null }));
 
   // A pending order fills at this candle's open only when this is the very next step.
   if (v.pending !== null && t === v.pending.t + STEP_MS) {
@@ -55,22 +55,13 @@ function decide(line: string): object {
   const o = BigInt(open);
   const k = BigInt(close);
 
-// Trend follow: up candle → buy if not held; down candle → sell if held.
-// A buy spends floor(E × BUY_PCT / 100) pBTC where E is total holdings;
-// the 0.3% fee is applied at fill by the replay. A sell of 100% closes
-// the whole position (floor(E × 100 / 100) worth, at least the whole position).
-  if (k > o && !v.held) {
+// Buy once on the first down candle, then hold to the end.
+  if (!bought && !v.held && k < o) {
+    bought = true;
     v.pending = { side: 'buy', t };
-    v.lastClose = k;
     return { action: 'buy', pct: BUY_PCT };
   }
-  if (k < o && v.held) {
-    v.pending = { side: 'sell', t };
-    v.lastClose = k;
-    return { action: 'sell', pct: SELL_PCT };
-  }
 
-  v.lastClose = k;
   return HOLD;
 }
 
