@@ -931,7 +931,7 @@ function decide(line: string): object {
 }
 
 for await (const line of stdinLines()) {
-  if (!process.stdout.write(`${JSON.stringify(decide(l))}
+  if (!process.stdout.write(`${JSON.stringify(decide(line))}
 `)) {
     await new Promise<void>((resolve) => process.stdout.once('drain', resolve));
   }
